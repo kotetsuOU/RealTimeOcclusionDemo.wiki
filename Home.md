@@ -21,19 +21,21 @@ graph TD
     classDef display fill:#D35400,stroke:#E67E22,stroke-width:2px,color:#FDEDEC;
 
     %% ノード定義
-    WIKI["📄 統合ポータル<br/>(WIKI.md)"]:::main
+    WIKI["📄 統合ポータル<br/>(Home)"]:::main
     
     %% サブシステム分離
-    WIKI -->|"🎨 視覚オクルージョン"| RenderNode["🎨 レンダリング・オクルージョン設計思想<br/>(RENDERING.md)"]:::render
-    WIKI -->|"⚡ 触覚物理衝突検出"| HapticsNode["⚡ 空中超音波ハプティクス設計思想<br/>(HAPTICS.md)"]:::haptic
-    WIKI -->|"🔍 デバッグ空間検索"| DebugNode["🔍 PCV デバッグ空間演算システム<br/>(DEBUG_PCV.md)"]:::debug
-    WIKI -->|"👓 3D立体視・ミラー制御"| DisplayNode["👓 3D立体視・ハーフミラー制御設計思想<br/>(DISPLAY_3D.md)"]:::display
+    WIKI -->|"🎨 視覚オクルージョン"| RenderNode["🎨 レンダリング・オクルージョン設計思想<br/>(RENDERING)"]:::render
+    WIKI -->|"⚡ 触覚物理衝突検出"| HapticsNode["⚡ 空中超音波ハプティクス設計思想<br/>(HAPTICS)"]:::haptic
+    WIKI -->|"🔍 デバッグ空間検索"| DebugNode["🔍 PCV デバッグ空間演算システム<br/>(DEBUG_PCV)"]:::debug
+    WIKI -->|"👓 3D立体視・ミラー制御"| DisplayNode["👓 3D立体視・ハーフミラー制御設計思想<br/>(DISPLAY_3D)"]:::display
+    WIKI -->|"⚙️ 初期化・キャリブレーション"| InitNode["⚙️ 初期化とアライメント・キャリブレーション<br/>(INITIALIZATION)"]:::common
 
     %% 共通データハブ
     GlobalManager["📦 RsGlobalPointCloudManager (統合点群ハブ)"]:::common
     RenderNode -.->|ゼロコピー頂点バッファ参照 & 非同期マージ| GlobalManager
     HapticsNode -.->|ゼロコピー頂点バッファ参照| GlobalManager
     DebugNode -.->|CPU/GPU 空間検索ソース| GlobalManager
+    InitNode -.->|アライメント対象の取得元| GlobalManager
 ```
 
 ---
@@ -42,7 +44,17 @@ graph TD
 
 それぞれの機能やアルゴリズムの詳細、関数構成、Compute Shader 仕様、最適化ポリシーは以下の詳細 Wiki をご参照ください。
 
-### 🎨 1. [視覚オクルージョン・レンダリングシステム](./RENDERING.md)
+### ⚙️ 0. [初期化とアライメント・キャリブレーションシステム](INITIALIZATION)
+*   **目的**: 複数台の RealSense カメラの初期化および位置合わせ（アライメント）を管理し、調整した Transform 情報を JSON ファイルとして保存・復元します。
+*   **コアモジュールと主要設計特徴**:
+    *   **共通データハブとの連携**: `RsGlobalPointCloudManager` が提供するレンダラーリストを元に動作し、`RsMaterialController` とも共通のカメラ参照を共有。
+    *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転・スケール情報を `Assets/Config/RealSense/ChildTransforms.json` にエクスポートおよびインポート。
+    *   **エディタのUndo対応**: JSONからのロード時、誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
+*   **詳細はこちら ──> [INITIALIZATION.md](INITIALIZATION) を読む**
+
+---
+
+### 🎨 1. [視覚オクルージョン・レンダリングシステム](RENDERING)
 *   **目的**: 実環境の点群と Unity 仮想オブジェクトの前後遮蔽（オクルージョン）を URP RenderGraph 上で超高速に計算し、エッジ保存型の Hole Filling（穴埋め）を施して滑らかに描画します。
 *   **コアモジュールと主要設計特徴**:
     *   **常時搭載の `RsIntegratedPointCloud` (GPU Direct Mode)**:
@@ -55,35 +67,35 @@ graph TD
         `PCDRenderPass.RecordRenderGraph` 内で、外部バッファ参照と点数を引き渡すことで、CPU を一切ブロックせずに URP の描画フローへシームレスに組み込み。
     *   **多段 Compute Shader カーネル (`PCD_Occlusion.compute`)**:
         Joint Bilateral 補間、Pull-Push 補完、モルフォロジー演算などの多段演算を GPU 側で実行。また、タグベースのオクルージョン最適化 (`EnableTagBasedOptimization`) による仮想オブジェクト同士のセルフオクルージョン防止制御や、D3D11 環境における SRV/UAV 同時バインドハザードを回避する堅牢なアーキテクチャを採用しています。
-*   **詳細はこちら ──> [RENDERING.md](./RENDERING.md) を読む**
+*   **詳細はこちら ──> [RENDERING.md](RENDERING) を読む**
 
 ---
 
-### ⚡ 2. [空中超音波ハプティクス（触覚提示）システム](./HAPTICS.md)
+### ⚡ 2. [空中超音波ハプティクス（触覚提示）システム](HAPTICS)
 *   **目的**: 統合点群と Unity 上の動的な仮想オブジェクトとの物理的な衝突判定を GPU で並列計算し、空中超音波触覚ディスプレイ（AUTD3等）と連携してリアルタイムに触覚フィードバックを提示します。
 *   **コアモジュールと特徴**:
     *   `HapCollisionDetectors.cs`: C# 衝突オーケストレーター、BakeMesh による GC 対策。
     *   `HapCollisionDetectors.compute`: Broad-Phase AABB 枝切り、Narrow-Phase サンプリング、アトミック衝突調停。
-*   **詳細はこちら ──> [HAPTICS.md](./HAPTICS.md) を読む**
+*   **詳細はこちら ──> [HAPTICS.md](HAPTICS) を読む**
 
 ---
 
-### 🔍 3. [PCV デバッグ空間演算システム](./DEBUG_PCV.md)
+### 🔍 3. [PCV デバッグ空間演算システム](DEBUG_PCV)
 *   **目的**: 点群データのリアルタイム可視化、CPU/GPU によるスパース点群の高速近傍検索、および空間情報のフィルタリングをサポートするデバッグ基盤です。
 *   **コアモジュールと特徴**:
     *   `PCV_Controller` & `PCV_DataManager`: アセンブリリロード時のバッファ解放制御および姿勢補正アライメント同期。
     *   `PCV_VoxelGrid`: CPU 側 26 近傍 $O(1)$ 検索ハッシュ。
     *   `PCV_GpuVoxelGrid`: `RsVoxelGridBuilder.compute` を用いた GPU 空間ハッシュ・アトミックチェーン・アトミックバケットソート並列構築。
-*   **詳細はこちら ──> [DEBUG_PCV.md](./DEBUG_PCV.md) を読む**
+*   **詳細はこちら ──> [DEBUG_PCV.md](DEBUG_PCV) を読む**
 
 ---
 
-### 👓 4. [3D立体視・ハーフミラー制御システム](./DISPLAY_3D.md)
+### 👓 4. [3D立体視・ハーフミラー制御システム](DISPLAY_3D)
 *   **目的**: 物理的な視線トラッキングセンサー（SRDisplay等）が取得した座標を、ハーフミラーを用いた光学配置に合わせて正確に補正し、現実と1ミリの狂いもなく同期する仮想カメラ制御を行います。
 *   **コアモジュールと特徴**:
     *   `StereoCameraController.cs`: 物理センサーと虚像ディスプレイ間の空間オフセット（Z軸ギャップ）を完全に吸収する「仮想空間マトリックス合成」。
     *   ハーフミラー空間特有の反転に対応するための「鏡像化＆クロススワップ処理」。
-*   **詳細はこちら ──> [DISPLAY_3D.md](./DISPLAY_3D.md) を読む**
+*   **詳細はこちら ──> [DISPLAY_3D.md](DISPLAY_3D) を読む**
 
 ---
 
