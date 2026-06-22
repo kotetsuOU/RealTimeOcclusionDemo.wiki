@@ -49,17 +49,17 @@ graph TD
 
 それぞれの機能やアルゴリズムの詳細、関数構成、Compute Shader 仕様、最適化ポリシーは以下の詳細 Wiki をご参照ください。
 
-### ⚙️ 7. [初期化とアライメント・キャリブレーション](./Docs/INITIALIZATION.md)
+### ⚙️ 7. [初期化とアライメント・キャリブレーション](INITIALIZATION)
 *   **目的**: 複数台の RealSense カメラの初期化および位置合わせ（アライメント）を管理し、調整した Transform 情報を JSON ファイルとして保存・復元します。
 *   **コアモジュールと主要設計特徴**:
     *   **共通データハブとの連携**: `RsGlobalPointCloudManager` が提供するレンダラーリストを元に動作し、`RsMaterialController` とも共通のカメラ参照を共有。
     *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転・スケール情報を `Assets/Config/RealSense/ChildTransforms.json` にエクスポートおよびインポート。
     *   **エディタのUndo対応**: JSONからのロード時、誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
-*   **詳細はこちら ──> [INITIALIZATION.md](./Docs/INITIALIZATION.md) を読む**
+*   **詳細はこちら ──> [INITIALIZATION.md](INITIALIZATION) を読む**
 
 ---
 
-### 📸 1. [点群ストリーミング・統合パイプライン](./Docs/POINTCLOUD_PIPELINE.md)
+### 📸 1. [点群ストリーミング・統合パイプライン](POINTCLOUD_PIPELINE)
 *   **目的**: RealSense からのデータ取得、事前フィルタリング、および複数点群の GPU 非同期マージを行います。
 *   **コアモジュールと主要設計特徴**:
     *   **常時搭載の `RsIntegratedPointCloud` (GPU Direct Mode)**:
@@ -68,11 +68,11 @@ graph TD
         HSV/YCbCr 空間閾値に基づく肌色等の抽出カリング (`RsColorBasedDepthCulling` / `RsGpuCullingProcessor`)、幾何学的アライメント補正 (`RsDepthToColorCalibration`)、およびパラメータ調整支援 (`RsCullingDebugExporter`) を統合。
     *   **GPU ゼロコピー・非同期 CommandBuffer マージ**:
         `RsGlobalPointCloudManager` (GlobalManager) 内で、CommandBuffer (名称 `"RsPointCloud.GlobalMerge"`) を構築し、`Graphics.ExecuteCommandBuffer` により CPU 待機時間ゼロで GPU 上で点群をマージ。
-*   **詳細はこちら ──> [POINTCLOUD_PIPELINE.md](./Docs/POINTCLOUD_PIPELINE.md) を読む**
+*   **詳細はこちら ──> [POINTCLOUD_PIPELINE.md](POINTCLOUD_PIPELINE) を読む**
 
 ---
 
-### 🎨 2. [視覚オクルージョン・レンダリングシステム](./Docs/OCCLUSION_RENDERING.md)
+### 🎨 2. [視覚オクルージョン・レンダリングシステム](OCCLUSION_RENDERING)
 *   **目的**: 実環境の点群と Unity 仮想オブジェクトの前後遮蔽（オクルージョン）を URP RenderGraph 上で超高速に計算し、エッジ保存型の Hole Filling（穴埋め）を施して滑らかに描画します。
 *   **コアモジュールと主要設計特徴**:
     *   **常時搭載の `RsIntegratedPointCloud` (GPU Direct Mode)**:
@@ -85,11 +85,11 @@ graph TD
         `PCDRenderPass.RecordRenderGraph` 内で、外部バッファ参照と点数を引き渡すことで、CPU を一切ブロックせずに URP の描画フローへシームレスに組み込み。
     *   **多段 Compute Shader カーネル (`PCD_Occlusion.compute`)**:
         Joint Bilateral 補間、Pull-Push 補完、モルフォロジー演算などの多段演算を GPU 側で実行。また、タグベースのオクルージョン最適化 (`EnableTagBasedOptimization`) による仮想オブジェクト同士のセルフオクルージョン防止制御や、D3D11 環境における SRV/UAV 同時バインドハザードを回避する堅牢なアーキテクチャを採用しています。
-*   **詳細はこちら ──> [OCCLUSION_RENDERING.md](./Docs/OCCLUSION_RENDERING.md) を読む**
+*   **詳細はこちら ──> [OCCLUSION_RENDERING.md](OCCLUSION_RENDERING) を読む**
 
 ---
 
-### ⚡ 3. [空中超音波ハプティクス（触覚提示）システム](./Docs/HAPTICS.md)
+### ⚡ 3. [空中超音波ハプティクス（触覚提示）システム](HAPTICS)
 *   **目的**: 統合点群と Unity 上の動的な仮想オブジェクトとの物理的な衝突判定を GPU で並列計算し、空中超音波触覚ディスプレイ（AUTD3等）と連携してリアルタイムに触覚フィードバックを提示します。
 *   **コアモジュールと特徴**:
     *   `HapCollisionDetectors.cs`: C# 衝突オーケストレーター、BakeMesh による GC 対策。
@@ -98,7 +98,7 @@ graph TD
 
 ---
 
-### 🔍 4. [PCV デバッグビューア](./Docs/DEBUG_PCV.md)
+### 🔍 4. [PCV デバッグビューア](DEBUG_PCV)
 *   **目的**: 三次元点群空間を素早くプレビューし、位置合わせ（キャリブレーション）やビジュアル確認を行うためのシンプルなデバッグ基盤です。
 *   **コアモジュールと特徴**:
     *   `PCV_Controller` & `PCV_DataManager`: 点群データの保持と、実世界のデバイスと仮想空間のアライメントを容易にする動的な姿勢補正。
@@ -108,7 +108,7 @@ graph TD
 
 ---
 
-### 👓 5. [3D立体視・ハーフミラー制御システム](./Docs/DISPLAY_3D.md)
+### 👓 5. [3D立体視・ハーフミラー制御システム](DISPLAY_3D)
 *   **目的**: 物理的な視線トラッキングセンサー（SRDisplay等）が取得した座標と、ハーフミラーを用いた鏡面世界（光学配置）の視差を完全に一致させます。
 *   **コアモジュールと特徴**:
     *   **SDK標準トラッキングの完全活用**: 独自の座標計算やカメラ同期（`StereoCameraController` 等）を廃止し、SDKの標準カメラ機能（`Use Direct GPU Image Buffer = OFF`）をそのまま活用することで、トラッキング精度とパフォーマンスを最大化。
@@ -119,7 +119,7 @@ graph TD
 
 ---
 
-### 🎮 6. [アニメーション・操作キーシステム](./Docs/AnimationControls.md)
+### 🎮 6. [アニメーション・操作キーシステム](AnimationControls)
 *   **目的**: デモや実験時の評価を効率化するために、撮影やオブジェクト切り替え、オクルージョン手法のパラメータ切り替え、およびキャラクターの操作と視点（カメラ）への追従制御を行います。
 *   **コアモジュールと特徴**:
     *   **キャラクターの視点追従**: `F` キーで切り替え可能。`Camera.main`（視点）へ向けてキャラクターをY軸回転で自動的かつ滑らかに追従させます。

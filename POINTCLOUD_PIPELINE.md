@@ -8,7 +8,7 @@
 
 ## 🔗 統合プロジェクトポータル
 
-本システムは、プロジェクトのメインポータルである **[RealTimeOcclusion システム統合 Wiki (Home)](Home)** の一部です。
+本システムは、プロジェクトのメインポータルである **[RealTimeOcclusion システム統合 Wiki (Home)** の一部です。
 
 ---
 
