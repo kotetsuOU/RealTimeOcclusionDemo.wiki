@@ -1,6 +1,6 @@
 # RealTimeOcclusion システム統合 Wiki (ポータル)
 
-本プロジェクトは、Intel RealSense 等のセンサーから取得したリアルタイム点群（Point Cloud）を基盤とし、**「視覚的な遮蔽処理（レンダリング・オクルージョン）」**と**「物理的な接触判定・触覚提示（ハプティクス）」**という 2つの高度なサブシステムを軸に構成されています。
+本プロジェクトは、Intel RealSense 等のセンサーから取得したリアルタイム点群（Point Cloud）を基盤とし、**「視覚的な遮蔽処理（レンダリング・オクルージョン）」**と**「物理的な接触判定・触覚提示（ハプティクス）」**という 2つのサブシステムを軸に構成されています。
 
 本ドキュメントは、プロジェクト全体の設計思想・関数仕様を一元管理する統合ポータル（ハブ）です。詳細な機能やアルゴリズムの解説は、以下の専用機能ノード（詳細ドキュメント）に分離されて構成されています。
 
@@ -11,9 +11,8 @@
 各ノードは、データソースであるグローバル点群マネージャー（`RsGlobalPointCloudManager`）をデータハブとし、完全に独立したモジュールとして連携しています。
 
 ```mermaid
-graph TD
+graph LR
     %% スタイル定義
-    classDef main fill:#2C3E50,stroke:#34495E,stroke-width:2px,color:#ECF0F1;
     classDef render fill:#1A5276,stroke:#2980B9,stroke-width:2px,color:#EBF5FB;
     classDef haptic fill:#78281F,stroke:#C0392B,stroke-width:2px,color:#FDEDEC;
     classDef debug fill:#6C3483,stroke:#8E44AD,stroke-width:2px,color:#F5EEF8;
@@ -21,26 +20,34 @@ graph TD
     classDef display fill:#D35400,stroke:#E67E22,stroke-width:2px,color:#FDEDEC;
     classDef control fill:#7D6608,stroke:#9A7D0A,stroke-width:2px,color:#FEF9E7;
 
-    %% ノード定義
-    WIKI["📄 統合ポータル<br/>(Home)"]:::main
-    PointCloudNode["📦 点群ストリーミング・統合ハブ<br/>(PointCloudPipeline)"]:::common
-    RenderNode["🎨 レンダリング・オクルージョン設計思想<br/>(OcclusionRendering)"]:::render
-    HapticsNode["⚡ 空中超音波ハプティクス設計思想<br/>(Collision)"]:::haptic
-    DebugNode["🔍 PCV デバッグ空間演算システム<br/>(DebugPCV)"]:::debug
-    DisplayNode["👓 3D立体視・ハーフミラー制御設計思想<br/>(Display3D)"]:::display
-    InitNode["⚙️ 初期化とアライメント・キャリブレーション<br/>(Initialization)"]:::common
-    ControlNode["🎮 アニメーション・操作キーシステム<br/>(AnimationControls)"]:::control
-    
-    %% データフロー（パイプライン）
-    WIKI -.->|"サブシステム詳細"| InitNode
-    WIKI -.->|"サブシステム詳細"| DebugNode
-    WIKI -.->|"サブシステム詳細"| ControlNode
+    subgraph WIKI ["📄 統合ポータル (Home) - システム全体俯瞰"]
+        direction LR
 
-    InitNode -.->|"アライメント行列供給"| PointCloudNode
-    PointCloudNode -->|"点群統合データ"| RenderNode
-    PointCloudNode -->|"点群統合データ"| HapticsNode
-    RenderNode -->|"オクルージョン合成結果"| DisplayNode
-    DebugNode -.->|"デバッグ参照"| PointCloudNode
+        subgraph Calibration ["⚙️ 0. アライメント・キャリブレーション基盤"]
+            direction TB
+            InitNode["初期化とアライメント<br/>(Initialization)"]:::common
+            DebugNode["PCV デバッグ空間演算<br/>(DebugPCV)"]:::debug
+        end
+
+        PointCloudNode["📦 1. 点群ストリーミング・統合ハブ<br/>(PointCloudPipeline)"]:::common
+        
+        subgraph RealTimeProcessing ["⚡ リアルタイム処理"]
+            direction TB
+            RenderNode["🎨 2. 視覚オクルージョン<br/>(OcclusionRendering)"]:::render
+            HapticsNode["⚡ 3. ハプティクス衝突判定<br/>(Collision)"]:::haptic
+        end
+
+        DisplayNode["👓 4. 3D立体視・ハーフミラー制御<br/>(Display3D)"]:::display
+        ControlNode["🎮 5. アニメーション・操作<br/>(AnimationControls)"]:::control
+
+        %% パイプラインデータフロー
+        Calibration -->|"アライメント行列 / デバッグ参照"| PointCloudNode
+        PointCloudNode -->|"点群統合データ"| RealTimeProcessing
+        RenderNode -->|"オクルージョン合成結果"| DisplayNode
+        
+        %% 独立した制御系
+        ControlNode -.->|"カメラ追従・UI操作"| RenderNode
+    end
 ```
 
 ---
@@ -49,13 +56,13 @@ graph TD
 
 それぞれの機能やアルゴリズムの詳細、関数構成、Compute Shader 仕様、最適化ポリシーは以下の詳細 Wiki をご参照ください。
 
-### ⚙️ 7. [初期化とアライメント・キャリブレーション](Initialization)
-*   **目的**: 複数台の RealSense カメラの初期化および位置合わせ（アライメント）を管理し、調整した Transform 情報を JSON ファイルとして保存・復元します。
+### ⚙️ 0. [初期化とアライメント・キャリブレーション](Initialization) / [PCV デバッグビューア](DebugPCV)
+*   **目的**: 実世界のセンサー（RealSense）と仮想空間のアライメント（位置合わせ）を管理し、三次元点群空間を素早くプレビューしてキャリブレーションを行う基盤です。
 *   **コアモジュールと主要設計特徴**:
-    *   **共通データハブとの連携**: `RsGlobalPointCloudManager` が提供するレンダラーリストを元に動作し、`RsMaterialController` とも共通のカメラ参照を共有。
-    *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転・スケール情報を `Assets/Config/RealSense/ChildTransforms.json` にエクスポートおよびインポート。
-    *   **エディタのUndo対応**: JSONからのロード時、誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
-*   **詳細はこちら ──> [Initialization.md](Initialization) を読む**
+    *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転情報を `ChildTransforms.json` にエクスポートおよびインポート。
+    *   **エディタのUndo対応**: 誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
+    *   **レンダリングソース切り替え**: PCV ファイル（CPU読込）と RealSense 統合点群（GPU Buffer）の描画ソースを瞬時に切り替え可能。
+*   **詳細はこちら ──> [Initialization.md](Initialization) / [DebugPCV.md](DebugPCV) を読む**
 
 ---
 
@@ -96,19 +103,11 @@ graph TD
     *   `HapCollisionDetectors.compute`: Broad-Phase AABB 枝切り、Narrow-Phase サンプリング、アトミック衝突調停。
 *   **詳細はこちら ──> [Collision.md](Collision) を読む**
 
----
 
-### 🔍 4. [PCV デバッグビューア](DebugPCV)
-*   **目的**: 三次元点群空間を素早くプレビューし、位置合わせ（キャリブレーション）やビジュアル確認を行うためのシンプルなデバッグ基盤です。
-*   **コアモジュールと特徴**:
-    *   `PCV_Controller` & `PCV_DataManager`: 点群データの保持と、実世界のデバイスと仮想空間のアライメントを容易にする動的な姿勢補正。
-    *   `PCV_Loader` & `PCV_Renderer`: 外部 PLY/TXT 形式の点群データを CPU で高速にロードし、Unity Mesh として即座にシーンへ描画。
-    *   **レンダリングソース切り替え**: PCV ファイル（CPU）と RealSense 統合点群（GPU Global Buffer）の描画ソースを瞬時に切り替え可能。
-*   **詳細はこちら ──> [DebugPCV.md](DebugPCV) を読む**
 
 ---
 
-### 👓 5. [3D立体視・ハーフミラー制御システム](Display3D)
+### 👓 4. [3D立体視・ハーフミラー制御システム](Display3D)
 *   **目的**: 物理的な視線トラッキングセンサー（SRDisplay等）が取得した座標と、ハーフミラーを用いた鏡面世界（光学配置）の視差を完全に一致させます。
 *   **コアモジュールと特徴**:
     *   **SDK標準トラッキングの完全活用**: 独自の座標計算やカメラ同期（`StereoCameraController` 等）を廃止し、SDKの標準カメラ機能（`Use Direct GPU Image Buffer = OFF`）をそのまま活用することで、トラッキング精度とパフォーマンスを最大化。
@@ -119,7 +118,7 @@ graph TD
 
 ---
 
-### 🎮 6. [アニメーション・操作キーシステム](AnimationControls)
+### 🎮 5. [アニメーション・操作キーシステム](AnimationControls)
 *   **目的**: デモや実験時の評価を効率化するために、撮影やオブジェクト切り替え、オクルージョン手法のパラメータ切り替え、およびキャラクターの操作と視点（カメラ）への追従制御を行います。
 *   **コアモジュールと特徴**:
     *   **キャラクターの視点追従**: `F` キーで切り替え可能。`Camera.main`（視点）へ向けてキャラクターをY軸回転で自動的かつ滑らかに追従させます。
