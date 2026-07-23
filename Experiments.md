@@ -9,20 +9,29 @@ Assets/Features/Experiment/Scripts/
 ├── Data/
 │   ├── EXP_ExperimentConfig.cs   ← 実験設定 (ScriptableObject)
 │   ├── EXP_BaseCondition.cs      ← 実験条件の基底 (abstract ScriptableObject)
+│   ├── EXP_Base2AFCCondition.cs  ← 2AFC実験条件の抽象基底 (abstract ScriptableObject)
 │   ├── EXP_TrialData.cs          ← 1試行のデータ構造
 │   └── EXP_ExperimentSession.cs  ← セッション実行時情報
 ├── Core/
-│   ├── EXP_ExperimentManager.cs  ← 実験ステートマシン（司令塔）
-│   ├── EXP_TrialSequencer.cs     ← 試行シーケンス管理
-│   ├── EXP_DataRecorder.cs       ← CSV / JSON 保存
-│   ├── EXP_EventMarker.cs        ← タイムスタンプ付きイベントログ
-│   ├── EXP_UIController.cs       ← 被験者向け UI 制御
-│   └── EXP_InputHandler.cs       ← キーボード / ゲームパッド入力
+│   ├── EXP_ExperimentManager.cs         ← 実験ステート＆コンポーネント統括マネージャー (177行)
+│   ├── EXP_ExperimentFlowController.cs  ← 実験全体フロー制御（教示・練習・本試行・休憩コルーチン） (141行)
+│   ├── EXP_TrialRunner.cs               ← 1試行実行サイクル（ITI・刺激・応答・判定・記録） (105行)
+│   ├── EXP_TrialSequencer.cs            ← 試行シーケンス管理
+│   ├── EXP_DataRecorder.cs              ← CSV / JSON 保存
+│   ├── EXP_EventMarker.cs               ← タイムスタンプ付きイベントログ
+│   └── EXP_InputHandler.cs              ← キーボード / ゲームパッド入力
+├── UI/
+│   ├── EXP_ControlPanelDrawer.cs    ← GUI描画統括オーケストレーター
+│   ├── EXP_StatusPanelDrawer.cs     ← ステータス・進捗・バッジ描画
+│   ├── EXP_ControlInputPanelDrawer.cs ← 条件・操作ボタン・応答入力描画
+│   ├── EXP_PanelElementDrawers.cs    ← バッジ・進捗バー共通描画
+│   ├── EXP_MetadataTranslator.cs     ← メタデータ日本語ローカライズ
+│   └── EXP_InGameControlPanel.cs    ← Build後用 インゲームコントロールパネル
 ├── Conditions/
 │   ├── EXP_OppositeOffsetCondition.cs  ← 2AFC: OppositeOffset Y 値の知覚比較
 │   └── EXP_STMFrequencyCondition.cs    ← 2AFC: STM 周波数の知覚比較
 └── Editor/
-    └── EXP_ExperimentControlWindow.cs  ← Editor用 外部操作コントロールパネル
+    └── EXP_ExperimentControlWindow.cs  ← Editor用 ウィンドウ (Drawerを呼び出す超軽量実装)
 ```
 
 ---
@@ -275,13 +284,13 @@ Unity Editor のメニュー **Tools → EXP → Experiment Control Panel** か�
 
 ### 4. 本番ブラインドモードとデバッグ表示モード (`isDebugMode`)
 
-被験者への数値（Hz や cm）の露出を防ぐため、**デフォルト（本番モード）では数値表示を完全に伏せるブラインドモード**になっています。
+被験者への数値（Hz や cm）や正答率の露出・バイアスを防ぐため、**デフォルト（本番モード）では数値を完全に伏せるブラインドモード**になっています。
 
 - **本番モード (`isDebugMode = false`, デフォルト)**:
-  - 被験者画面: `【 第 1 刺激 】提示中` / `【 第 2 刺激 】提示中`（数値非表示）
-  - パネル表示: 数値パラメータをマスク（数値漏洩の防止）
+  - 被験者画面: `【 第 1 刺激 】` / `【 第 2 刺激 】`（物理数値非表示）
+  - パネル表示: 物理数値パラメータおよび正答率表示を非表示（主観評価バイアス防止）
 - **デバッグ表示モード (`isDebugMode = true`)**:
-  - パネル最上部の `🐞 デバッグ表示モード (DebugPlay)` にチェックを入れると、動作確認用に被験者画面やパネルに詳細物理数値（`80 Hz` や `-2.0 cm`）が表示されます。
+  - パネル最上部の `🐞 デバッグ表示モード (DebugPlay)` にチェックを入れると、動作確認用に被験者画面やパネルに詳細物理数値（`80 Hz` や `-2.0 cm`）および正答率が表示されます。
 
 
 ---
