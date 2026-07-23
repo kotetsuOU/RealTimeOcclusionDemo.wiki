@@ -11,13 +11,18 @@ Assets/Features/Experiment/Scripts/
 │   ├── EXP_BaseCondition.cs      ← 実験条件の基底 (abstract ScriptableObject)
 │   ├── EXP_TrialData.cs          ← 1試行のデータ構造
 │   └── EXP_ExperimentSession.cs  ← セッション実行時情報
-└── Core/
-    ├── EXP_ExperimentManager.cs  ← 実験ステートマシン（司令塔）
-    ├── EXP_TrialSequencer.cs     ← 試行シーケンス管理
-    ├── EXP_DataRecorder.cs       ← CSV / JSON 保存
-    ├── EXP_EventMarker.cs        ← タイムスタンプ付きイベントログ
-    ├── EXP_UIController.cs       ← 被験者向け UI 制御
-    └── EXP_InputHandler.cs       ← キーボード / ゲームパッド入力
+├── Core/
+│   ├── EXP_ExperimentManager.cs  ← 実験ステートマシン（司令塔）
+│   ├── EXP_TrialSequencer.cs     ← 試行シーケンス管理
+│   ├── EXP_DataRecorder.cs       ← CSV / JSON 保存
+│   ├── EXP_EventMarker.cs        ← タイムスタンプ付きイベントログ
+│   ├── EXP_UIController.cs       ← 被験者向け UI 制御
+│   └── EXP_InputHandler.cs       ← キーボード / ゲームパッド入力
+├── Conditions/
+│   ├── EXP_OppositeOffsetCondition.cs  ← 2AFC: OppositeOffset Y 値の知覚比較
+│   └── EXP_STMFrequencyCondition.cs    ← 2AFC: STM 周波数の知覚比較
+└── Editor/
+    └── EXP_ExperimentControlWindow.cs  ← Editor用 外部操作コントロールパネル
 ```
 
 ---
@@ -68,10 +73,16 @@ public class HapticsCondition : EXP_BaseCondition
 {
     [Header("Haptics")]
     public float intensity = 5000f;
-    public HAP_AUTDHapticsController hapticsController = null!;
+
+    [System.NonSerialized]
+    public HAP_AUTDHapticsController? hapticsController;
 
     public override void Apply(EXP_TrialData trial)
     {
+        // 実行時にシーン内のコントローラーを自動取得
+        hapticsController ??= Object.FindAnyObjectByType<HAP_AUTDHapticsController>();
+        if (hapticsController == null) return;
+
         // 刺激を適用
         hapticsController.focusIntensityPascal = intensity;
         trial.metadata["intensity"] = intensity.ToString("F0");
@@ -161,4 +172,129 @@ experimentManager.OnResponseReceived += trial =>
 
 > [!IMPORTANT]
 > `EXP_BaseCondition` を継承した条件クラスでは `Apply()` メソッドを必ずオーバーライドしてください。
+> 2AFC など複数インターバルが必要な場合は `StimulusCoroutine()` をオーバーライドし、`Apply()` は空実装にしてください。
 > `EvaluateResponse()` は正誤判定が不要な実験では `return null;` のままで構いません。
+
+---
+
+## 実装済み実験条件（2AFC 刺激ペア構成）
+
+2AFC 条件（`EXP_STMFrequencyCondition` / `EXP_OppositeOffsetCondition`）では、Inspector の **`afcMode`** で 3 つのペア構成モードを選択できます：
+
+| 構成モード (`afcMode`) | 説明 | 用途 |
+|---|---|---|
+| **`RandomPair` (推奨・デフォルト)** | 候補リストから**重複しない異なる2つの刺激（A vs B）を完全ランダム選出** | 一対比較法・知覚マップ・全ペアの相対比較 |
+| **`ReferenceVsComparison`** | 固定の**基準刺激 (Reference)** vs 候補リストからランダム選出した**比較刺激 (Comparison)** | 基準値に対する弁別閾 (JND) や主観的等価点 (PSE) 測定 |
+| **`FixedPair`** | 指定した固定の基準値 vs 指定の比較値の単一ペア | 特定ペアのみの検証 |
+
+---
+
+### 実験1: OppositeOffset Y 値の知覚重さ比較（2AFC）
+
+`EXP_OppositeOffsetCondition` を使用します。
+
+#### パラダイム
+
+```
+[ITI] → [Interval 1: Y値 A] → [ISI] → [Interval 2: Y値 B] → [応答: どちらが重い？]
+```
+
+- `candidateOffsetsY`: 試行ごとに選ばれる Y オフセット候補リスト（例: `-0.04m 〜 0.02m`）
+- 提示順序はカウンターバランスにより自動シャッフルされ、`metadata` に記録されます。
+
+---
+
+### 実験2: STM 周波数の知覚重さ比較（2AFC）
+
+`EXP_STMFrequencyCondition` を使用します。
+
+#### パラダイム
+
+```
+[ITI] → [Interval 1: 周波数 A] → [ISI] → [Interval 2: 周波数 B] → [応答: どちらが重い？]
+```
+
+- `candidateFrequencies`: 試行ごとに選ばれる周波数候補リスト（例: `20, 40, 60, 80, 100, 120, 140, 160` Hz）
+- 実際の超音波ハードウェア (`HAP_AUTDHapticsController`) にも試行毎に即時適用されます。
+
+| キー | 内容 |
+|---|---|
+| `referenceFrequency` | 基準刺激の周波数 [Hz] |
+| `comparisonFrequency` | 比較刺激の周波数 [Hz] |
+| `refFirst` | `True` = 第1インターバルが基準刺激 |
+| `interval1Frequency` / `interval2Frequency` | 実際の提示順序 |
+
+---
+
+### 2AFC 実験の共通設定
+
+`EXP_ExperimentConfig` で以下を設定してください:
+
+| 設定 | 推奨値 | 説明 |
+|---|---|---|
+| `responseKeys` | `[Z, X]` | Z = 第1インターバルが重い、X = 第2インターバルが重い |
+| `stimulusDuration` | `0` | コルーチン側で制御するため 0 に設定 |
+| `responseTimeout` | `5.0` | 刺激終了後の応答制限時間 |
+| `showFeedback` | `false` | 閾値推定では正誤フィードバック不要 |
+| `itiDuration` | `1.0` | 試行間間隔 |
+
+---
+
+## StimulusCoroutine（コルーチン刺激）の仕組み
+
+```
+EXP_ExperimentManager.RunTrial()
+  │
+  ├── condition.StimulusCoroutine() が null でない場合
+  │   └── yield return StimulusCoroutine()    ← 2AFC 用コルーチンが走る
+  │       ├── Interval 1（ハプティクス起動 → 待機 → 停止）
+  │       ├── ISI（無刺激待機）
+  │       └── Interval 2（ハプティクス起動 → 待機 → 停止）
+  │
+  └── null の場合（通常条件）
+      └── condition.Apply()                   ← 単純な同期適用
+```
+
+---
+
+## Play モード時のフォーカス停止対策・外部ボタン操作
+
+Build せずに Unity Editor の Play モードで実験を行う場合、画面のフォーカスが外れると一時停止・フレームレート停止することがあります。以下の機能を提供しています。
+
+### 1. フォーカスが外れても背景で Play を継続させる (`runInBackground`)
+
+`EXP_InputHandler` の `runInBackground` を `true` に設定（デフォルトで `true`）にすることで、Unity の `Application.runInBackground = true;` が有効になり、別ウィンドウをクリックしても Play モードのフレーム更新やキー入力受付が停止しません。
+
+### 2. Editor 用外部コントロールパネル (`EXP_ExperimentControlWindow`)
+
+Unity Editor のメニュー **Tools → EXP → Experiment Control Panel** から開くことができます。
+
+- Play モード中に別ウィンドウ（独立パネル）としてドラッグしてデスクトップ上やサブモニターに配置可能。
+- 画面上で「第1刺激 (Z)」「第2刺激 (X)」「実験開始」「実験中断」のボタンをクリックできます。
+- 被験者が画面に触れず、実験者が手元でキー入力や別ウィンドウクリックをして操作したい場合に便利です。
+
+### 4. 本番ブラインドモードとデバッグ表示モード (`isDebugMode`)
+
+被験者への数値（Hz や cm）の露出を防ぐため、**デフォルト（本番モード）では数値表示を完全に伏せるブラインドモード**になっています。
+
+- **本番モード (`isDebugMode = false`, デフォルト)**:
+  - 被験者画面: `【 第 1 刺激 】提示中` / `【 第 2 刺激 】提示中`（数値非表示）
+  - パネル表示: 数値パラメータをマスク（数値漏洩の防止）
+- **デバッグ表示モード (`isDebugMode = true`)**:
+  - パネル最上部の `🐞 デバッグ表示モード (DebugPlay)` にチェックを入れると、動作確認用に被験者画面やパネルに詳細物理数値（`80 Hz` や `-2.0 cm`）が表示されます。
+
+
+---
+
+## 変更履歴
+
+| 日付 | 内容 |
+|---|---|
+| 2026-07-23 | フレームワーク初版作成（EXP_ プレフィックス、11ファイル） |
+| 2026-07-23 | CS0465 警告修正: `Finalize()` → `FinalizeSession()` |
+| 2026-07-23 | `EXP_BaseCondition` に `StimulusCoroutine()` 拡張ポイントを追加 |
+| 2026-07-23 | `EXP_OppositeOffsetCondition` 新規追加（2AFC, OppositeOffset Y） |
+| 2026-07-23 | `EXP_STMFrequencyCondition` 新規追加（2AFC, STM 周波数） |
+| 2026-07-23 | `EXP_InputHandler` に `runInBackground` と `TriggerResponse()` API を追加 |
+| 2026-07-23 | Editor 拡張 `EXP_ExperimentControlWindow.cs`（独立操作パネル）を作成 |
+
