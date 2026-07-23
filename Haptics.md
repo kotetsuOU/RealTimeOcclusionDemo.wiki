@@ -4,7 +4,7 @@
 >
 > [RealTimeOcclusion Wiki (Home) に戻る
 >
-> 📎 **関連ドキュメント**: [HapticsAlgorithmComparison.md](HapticsAlgorithmComparison) | [FoxFootHaptics.md](FoxFootHaptics) | [HowToUseHaptics.md](HowToUseHaptics) | [AUTD3_SDK_Transition.md](AUTD3_SDK_Transition)
+> 📎 **関連ドキュメント**: [HapticsAlgorithmComparison.md](HapticsAlgorithmComparison) | [FoxFootHaptics.md](FoxFootHaptics) | [HapticsIllusion.md](HapticsIllusion) | [HowToUseHaptics.md](HowToUseHaptics) | [AUTD3_SDK_Transition.md](AUTD3_SDK_Transition)
 
 本モジュールは、`Collision.md`（接触判定およびクラスタリング）から出力された高精度な接触重心や法線、および接触強度（Force）データを受け取り、実際にハードウェア（AUTD3: Airborne Ultrasound Tactile Display）を駆動して空中超音波による触覚フィードバックを提示します。
 
@@ -28,16 +28,36 @@
 物理的な AUTD3 デバイスの配置（トランスフォーム）と管理用IDを表すシンプルなマーカーコンポーネントです。
 Unityシーン内に配置されたこのオブジェクトの位置と回転が、そのまま音響シミュレーションにおける超音波振動子の基準座標系となります。
 
-### `HAP_AUTDController.cs`
-ハプティクス出力のメインオーケストレーターです。`OperationMode` により、自動制御モードと手動制御モードを切り替えることができます。
-役割を明確にするため、Controller自身は以下の `partial class` に分割されており、ハプティクスの具体的な計算は外部の静的クラスへ委譲しています。
-- `HAP_AUTDController.cs`: コアロジック（Inspector設定、Awake/Update/OnDestroy）
-- `HAP_AUTDController_Config.cs`: ハードウェア設定の適用（Modulation, Silencer, Fan など）
-- `HAP_AUTDController_Haptics.cs`: `HCD_Pipeline` から接触クラスタを受け取り、GSPAT等の信号を生成・自動送信する処理
-- `HAP_AUTDController_API.cs`: 手動制御や外部からの操作API群
+### コントローラー構造（解体・役割分離設計）
+神クラス化および多重 Serialize 参照を防ぐため、コントローラーは役割ごとに**通信・ハードウェア制御**と**触覚演算パイプライン**の2つの独立した `MonoBehaviour` コンポーネントに物理分割されています。
+
+#### `HAP_AUTDHardwareController.cs`
+物理接続およびデバイスの環境設定、手動操作 API を管理するコンポーネントです。
+- **機能**: デバイス物理接続（TwinCAT / SOEM / Simulator）、ファン・環境温度設定、変調 (Modulation)、サイレンサー (Silencer) の維持適用。
+- **手動 API**: `SetFocus()`, `SetHolo()`, `SetFan()`, `SetNull()`, `Send()` などの操作インターフェースを提供。
+- **内部設計**: 通信およびパラメータ適用ロジックは非MonoBehaviourな純粋 C# サービスクラス（`HAP_AUTDLinkService`, `HAP_AUTDModulationService`）に隠蔽カプセル化されており、Inspector の肥大化や余計なコンポーネント参照を防いでいます。
+
+#### HAP_AUTDHapticsController.cs
+リアルタイム触覚信号のオーケストレーションと照射制御を担当するパイプラインコンポーネントです。
+- **機能**: ターゲットソース（AutoHCD, ObjectTarget, Manual）の切り替え、HCD_Pipeline やオブジェクト部位ターゲットから集約した焦点の受け取り、GSPAT（Acoustic Holography）・STM（Spatio-Temporal Modulation）の計算・送信指示。HAP_AUTDHardwareController 経由で超音波を出力。
+
+#### HAP_AUTDTransformLoader.cs
+シーン上の AUTD3 デバイス群の配置（位置・回転）を JSON ファイルに保存・復元するコンポーネントです。
+- **機能**: デバイス配置データの保存/読み込み、不足デバイスの自動プレハブ生成。
+- **キャリブレーション Offset 管理**: デバイスアレイの基準原点と Unity 空間の位置補正用パラメータ offset (Vector3) を管理します。
+
+#### HAP_HCDFociSettings.cs
+HCD (Hand Contact Detection) クラスタから焦点（Foci）をどのようなアルゴリズムで生成するかを管理する設定コンポーネントです。
+- **機能**: generationMode (Simplified / Precision) および「重心 (Centroid)」「形状楕円 (Ellipse)」「ランダム点 (Random)」などの各表現ソース設定を独立保持。HCD_Pipeline にアタッチして使用されます。
+
+#### 純粋 C# サービスクラス (POCO Services)
+- `HAP_AUTDLinkService.cs`: 通信ライフサイクル（Open/Close）、`Client`/`Geometry`/`Controller` の所有、送信ロック（`SendLock`）の管理を担当。
+- `HAP_AUTDModulationService.cs`: 変調・サイレンサー・ファン・温度設定の差分変更を監視し、変更時のみデバイスへパラメータ送信を適用。
 
 また、接触データから実際のフォーカス（焦点）を生成する処理や、デバイスへの割り当て処理は以下のクラスが担当します。
-- `HAP_FociGenerator.cs`: 接触クラスタデータから焦点（Centroid/Ellipse/Random）を生成
+- `HAP_FociGenerator.cs`: 手・接触クラスタデータから焦点（Centroid/Ellipse/Random）を生成
+- `HAP_ObjectFociGenerator.cs`: オブジェクト部位（足、尻尾、関節等）のターゲットから焦点およびシーケンシャルSTM（FociSTM / GainSTM）を生成
+- `HAP_BaseObjectHapticsController.cs`: オブジェクト部位のハプティクス制御抽象基底クラス（`HAP_ObjectFociGenerator` へ委譲し、純粋な判定・トランスフォーム管理を担当）
 - `HAP_GSPATDeviceAllocator.cs`: 空間的な指向性や距離、デバイスIDに基づいて、最適なデバイスグループへ焦点を割り当て
 
 ### `HAP_GizmoVisualizer` とデバッグ支援機能
@@ -45,16 +65,29 @@ Unityシーン内に配置されたこのオブジェクトの位置と回転が
 - `HAP_GizmoVisualizer.cs` / `HAP_GizmoVisualizer_Surface.cs`: デバイスの配置、グループ化された色分け、および仮想オブジェクト表面への照射割り当て状況をGizmoとして可視化します。mmスケールの極小メッシュモデルにも対応しています。
 - `HAP_AUTDDebugDisabler.cs`: 接続順序（Index）ではなく物理的なデバイスIDをキーとして、特定デバイスの出力およびGizmo描画を個別に無効化（Null出力）する機能を提供します。多台数環境でのトラブルシューティングに役立ちます。
 
-#### 動作モード (Operation Mode)
+#### ターゲットソースと直交する3軸アーキテクチャ (3-Axis Architecture)
+`HAP_AUTDHapticsController` の動作設定は、以下の3つの独立した軸に整理されています。
 
-- **AutoHCD (自動追従モード)**
-  毎フレーム `HCD_Pipeline.GetTrackedClusters()` を呼び出し、接触しているオブジェクトの座標に対して自動で音響ホログラフィ（GSPAT / Naive）やSTM（時空間変調）を用いてマルチフォーカス出力を生成し続けます。接触がなくなると自動で Null（停止）出力を送信します。
+| 軸 | 設定項目 (`Enum`) | 選択肢 | 概要と役割 |
+|---|---|---|---|
+| **軸 1: ターゲットデータソース** | **`sourceMode`** | • **`AutoHCD`**<br>• **`ObjectTarget`**<br>• **`Manual`** | **目標焦点（出力座標）の生成元を指定**<br>- `AutoHCD`: 手の接触クラスタ (`HCD_Pipeline`) から動的生成<br>- `ObjectTarget`: 登録された `objectHapticsControllers` リストから自動取得（各コントローラー内で接触判定等を内部評価）<br>- `Manual`: 外部API呼出による手動操作 |
+| **軸 2: 空間ソルバー** | **`holoAlgorithm`** | • **`GSPAT`**<br>• **`Naive`** | **複数の焦点を空間的にどう合成計算するか**<br>- `GSPAT`: 多焦点向けの反復最適化計算（高精度）<br>- `Naive`: 単一焦点向け直接位相計算（軽量） |
+| **軸 3: 時間・STM駆動方式** | **`stmMode`** | • **`FociSTM`**<br>• **`GainSTM`** | **時間変化（変調軌跡）をどうデバイスに送るか**<br>- `FociSTM`: ハードウェアFPGA単焦点軌跡（強制的に内部はNaive計算、`stmFrequency`再生速度を指定）<br>- `GainSTM`: ソフトウェア多焦点パターン列（軸2のSolverを使用） |
 
+#### ターゲットデータソースモード (Source Mode)
+
+- **AutoHCD (手接触自動追従モード)**
+  毎フレーム `HCD_Pipeline.GetTrackedClusters()` を呼び出し、手とオブジェクトの接触点群に対して自動で音響ホログラフィ（GSPAT / Naive）やSTMを用いてマルチフォーカス出力を生成します。
+- **ObjectTarget (オブジェクト部位ターゲットモード)**
+  `objectHapticsControllers` リストに登録されたカスタムハプティクス制御コンポーネント（キツネの足・尻尾・手持ちオブジェクト等）からターゲット座標を集約して出力します。各コントローラー内設定（`onlyTargetHandContact`）により、手との近接接触判定とも連動可能です。
 - **Manual (手動API制御モード)**
-  `Update()` での自動上書きを停止し、外部のスクリプトから呼び出されるAPI（`SetFocusStm` など）による明示的な超音波出力を優先します。旧パッケージが持っていた複雑な機能を手動でトリガーしたい場合に使用します。
+  `Update()` での自動出力を停止し、外部スクリプトからの明示的なAPI呼び出し（`SetFocus`, `SetFocusStm` など）を優先します。
 
-#### ハプティクス生成モード (Generation Mode)
-AutoHCD モードでは、計算負荷と提示の表現力に応じて以下の2つの生成モードを切り替えることができます。
+#### マルチオブジェクトターゲット制御 (`objectHapticsControllers`)
+複数のオブジェクト部位ターゲット（`HAP_BaseObjectHapticsController`）を `objectHapticsControllers` リストに一括登録・管理できます。単一参照 `objectHapticsController` プロパティも後方互換アクセサとして提供されます。
+
+#### ハプティクス生成モード (Generation Mode & HAP_HCDFociSettings)
+AutoHCD モードでは、HCD_Pipeline に配置された HAP_HCDFociSettings コンポーネントを通じて、計算負荷と提示の表現力に応じた生成モードを切り替えることができます。
 
 - **Simplified (簡易モード)**
   抽出された接触クラスタの「重心座標」に対して、単一の焦点（Focus）を生成する最速・最軽量のモードです。従来の単純な接触提示と同等に動作します。
@@ -100,9 +133,9 @@ GSPAT（Gerchberg-Saxton phased array technique）は、目的の振幅 $|p_j| =
 
 ### 3.3 カスタム照射モード (Custom / Fox Foot Haptics など)
 特定のアプリケーション仕様や追従スクリプトに基づき、照射位置や照射サイクルを動的にカスタマイズする拡張アルゴリズムモードです。
-例えば、4足歩行モデルの足ボーンに追従する `HAP_FoxFootHapticsController` と連携し、以下の制御を提供します。
-- **疑似STM巡回（Naiveソルバー）**: 接地している有効な足をフレーム毎（または指定フレーム数）に時計回りに巡回し、常に1点のみに超音波を照射します（単焦点かつ巡回による時間分割）。接地していない足は自動でスキップされます。単一焦点のため、計算負荷が非常に低い `Naive` ソルバーを用いて動作します。
-- **同時マルチフォーカス（GSPATソルバー）**: 接地している有効なすべての足に対して同時に焦点を形成し、超音波を照射します。多焦点のため、干渉を防ぐ `GSPAT` 最適化演算エンジンを走らせます。
+4足歩行モデル (`HAP_FoxFootHapticsController`) や独自の `HAP_BaseObjectHapticsController` と連携し、`HAP_ObjectFociGenerator` 経由で以下の汎用切り替え制御（`stmMode` / `trackMode`）を提供します。
+- **FociSTM (ハードウェア単焦点STM / Naive等)**: 接地している有効なターゲット（足や尻尾など）を周回順序で順次切り替えて超音波を照射します（単焦点かつ巡回による時間分割）。ハードウェア側の高速STM機能を利用し、計算負荷が非常に低い `Naive` ソルバー等を用いて動作します。
+- **GainSTM (CPU多焦点/PatternStm / GSPAT等)**: `TrackMode.Simultaneous` 時は接地足全てに同時マルチフォーカスGSPATを照射し、`TrackMode.Sequential` 時はCPU計算で1点ずつ高速切り替えを行う柔軟なパターンSTMを生成します。多焦点時は干渉を防ぐ `GSPAT` 最適化演算エンジンを走らせます。
 
 ### 3.4 接触強度による動的振幅スケーリング (Dynamic Amplitude Scaling)
 HCD_Pipeline から得られる接触強度（Force: $F \in [0, 1]$ ）を用いて、出力音圧を動的に調整します。基準となる最大出力音圧（`focusIntensityPascal`）を $P_{\mathrm{max}}$ としたとき、ターゲット音圧 $P_{\mathrm{target}}$ は線形にスケーリングされます：
@@ -233,7 +266,10 @@ Assets/Features/Haptics/Scripts/
  ├── HAP_AUTDController_Haptics.cs # HCD_Pipelineからの出力自動生成ロジック (partial)
  ├── HAP_AUTDController_API.cs     # 手動制御・外部操作用API群 (partial)
  ├── HAP_AUTDPerformanceProfiler.cs# ハプティクス全体の処理時間・送信遅延計測プロファイラー
- ├── HAP_FociGenerator.cs          # 接触クラスタからの触覚データ(Focus)生成ロジック
+ ├── HAP_BaseObjectHapticsController.cs# オブジェクト部位ハプティクス制御の抽象基底クラス
+ ├── HAP_HCDFociSettings.cs        # HCDクラスタからの焦点生成モード(GenerationMode)と精密ソース設定コンポーネント
+ ├── HAP_FociGenerator.cs          # 手・接触クラスタからの触覚データ(Focus)生成ロジック
+ ├── HAP_ObjectFociGenerator.cs    # オブジェクト部位ターゲットからの焦点・STM生成ロジック
  ├── HAP_GSPATDeviceAllocator.cs   # デバイスとクラスタの指向性・IDに基づく割り当て・データグラム生成
  ├── HAP_GizmoVisualizer.cs        # デバイスグループを描画するユーティリティ (partial)
  ├── HAP_GizmoVisualizer_Surface.cs# 担当面をエディタ上に描画するユーティリティ (partial)
@@ -246,6 +282,9 @@ Assets/Features/Haptics/Scripts/
  ├── HAP_AUTDTransformLoader.cs    # 複数のデバイス配置（トランスフォーム群）をJSONファイルから自動生成するユーティリティ
  ├── HCD_AutdControllerBridge.cs   # (旧互換用) HCD_PipelineとAUTDControllerを繋ぐブリッジ
  └── Editor/
+      ├── HAP_AUTDControllerEditor.cs  # HAP_AUTDController 用カスタムエディタ (GUIレイアウト・表示制御)
+      ├── HAP_HCDFociSettingsEditor.cs # HAP_HCDFociSettings 用カスタムエディタ
+      ├── HAP_FoxFootHapticsControllerEditor.cs
       ├── HAP_AUTDTransformLoaderEditor.cs
       └── HAP_AUTDCalibrationEditor.cs  # キャリブレーション設定のエディタ保持用
 ```
@@ -284,7 +323,7 @@ AUTD3Sharp (v38) では、`TwinCAT`以外のリンク（`SOEM` および `Simula
 - **出力のオーバーライド**: `Enable Calibration` にチェックを入れると、通常の自動トラッキング出力を無視（バイパス）し、指定した単一または複数の焦点のみを出力します。
 - **ターゲットデバイスの選択**: シーン内の全 `AUTD3Device` を検知し、インスペクター上のチェックボックスから特定のデバイス（例: デバイス0とデバイス3だけ）に絞ってテスト出力が行えます。
 - **オフセットの自動計算と適用 (`Calculate & Add Offset`)**: 「理想の焦点位置 (FocusTarget)」と「実際の焦点位置 (TruePosition)」を指定することで、その差分から必要な位置ズレ (Offset) を自動計算し、コントローラー (`HAP_AUTDController`) の Offset パラメータに加算します。また、インスペクター上で現在の Offset の値を直接手入力して微調整することも可能です。
-- **デバイス位置への永続化 (`Bake Offset to Devices`)**: コントローラーに設定された現在の Offset 量を、**Target Devices でチェックがオンになっているデバイスのみ**の Transform (座標) に物理的に反映（逆移動）させ、Offset をゼロにリセットします。これにより、複数台のデバイスアレイ環境において「1台ずつ順番にチェックを入れて個別のズレをキャリブレーションしては Bake する」という、高度な個別補正ワークフローが可能になります。
+- **デバイス位置への永続化 (`Bake Offset to Devices`)**: HAP_AUTDTransformLoader に設定された現在の Offset 量を、**Target Devices でチェックがオンになっているデバイスのみ**の Transform (座標) に物理的に反映（逆移動）させ、Offset をゼロにリセットします。これにより、複数台のデバイスアレイ環境において「1台ずつ順番にチェックを入れて個別のズレをキャリブレーションしては Bake する」という、高度な個別補正ワークフローが可能になります。
 - **Playモード状態の保持**: キャリブレーションの性質上、Playモード実行中に様々な調整が行われます。専用の拡張エディタ (`HAP_AUTDCalibrationEditor`) によって、Play中に調整した設定値や直接編集した Offset が適切に退避され、Playモード終了時にEditモードのシーンへ自動で引き継がれます。
 
 ---
