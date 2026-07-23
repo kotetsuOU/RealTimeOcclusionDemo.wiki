@@ -7,15 +7,20 @@ Assets/Features/Experiment/Scripts/
 ├── Enums/
 │   └── EXP_Enums.cs              ← 列挙型定義
 ├── Data/
-│   ├── EXP_ExperimentConfig.cs   ← 実験設定 (ScriptableObject)
-│   ├── EXP_BaseCondition.cs      ← 実験条件の基底 (abstract ScriptableObject)
-│   ├── EXP_Base2AFCCondition.cs  ← 2AFC実験条件の抽象基底 (abstract ScriptableObject)
-│   ├── EXP_TrialData.cs          ← 1試行のデータ構造
-│   └── EXP_ExperimentSession.cs  ← セッション実行時情報
+│   ├── EXP_SessionSettings.cs            ← 実験設定データ（Foldable 構造体）
+│   ├── EXP_InstructionTextConfig.cs      ← 教示・同意・説明文章アセット (ScriptableObject)
+│   ├── EXP_TrialData.cs                  ← 1試行のデータ構造
+│   └── EXP_ExperimentSession.cs          ← セッション実行時情報
+├── Paradigms/                            ← ★ 実験パラダイムの抽象基底クラス群
+│   ├── EXP_BaseCondition.cs              ← 実験条件の全共通最上位基底
+│   ├── EXP_Base2AFCCondition.cs          ← パラダイム1: 2AFC（二選択強制選択）抽象基底
+│   ├── EXP_BaseSingleStimulusCondition.cs ← パラダイム2: 単一刺激（Detection / Rating）抽象基底
+│   ├── EXP_BaseABXCondition.cs             ← パラダイム3: ABX（3段階同種識別）抽象基底
+│   └── EXP_BaseAdjustmentCondition.cs      ← パラダイム4: 調整法（Method of Adjustment / PSE探索）抽象基底
 ├── Core/
-│   ├── EXP_ExperimentManager.cs         ← 実験ステート＆コンポーネント統括マネージャー (177行)
-│   ├── EXP_ExperimentFlowController.cs  ← 実験全体フロー制御（教示・練習・本試行・休憩コルーチン） (141行)
-│   ├── EXP_TrialRunner.cs               ← 1試行実行サイクル（ITI・刺激・応答・判定・記録） (105行)
+│   ├── EXP_ExperimentManager.cs         ← 実験ステート＆コンポーネント統括マネージャー
+│   ├── EXP_ExperimentFlowController.cs  ← 実験全体フロー制御（教示・練習・本試行・休憩コルーチン）
+│   ├── EXP_TrialRunner.cs               ← 1試行実行サイクル（ITI・刺激・応答・判定・記録）
 │   ├── EXP_TrialSequencer.cs            ← 試行シーケンス管理
 │   ├── EXP_DataRecorder.cs              ← CSV / JSON 保存
 │   ├── EXP_EventMarker.cs               ← タイムスタンプ付きイベントログ
@@ -27,7 +32,7 @@ Assets/Features/Experiment/Scripts/
 │   ├── EXP_PanelElementDrawers.cs    ← バッジ・進捗バー共通描画
 │   ├── EXP_MetadataTranslator.cs     ← メタデータ日本語ローカライズ
 │   └── EXP_InGameControlPanel.cs    ← Build後用 インゲームコントロールパネル
-├── Conditions/
+├── Conditions/                          ← ★ 具体的実験条件 (ScriptableObject)
 │   ├── EXP_OppositeOffsetCondition.cs  ← 2AFC: OppositeOffset Y 値の知覚比較
 │   └── EXP_STMFrequencyCondition.cs    ← 2AFC: STM 周波数の知覚比較
 └── Editor/
@@ -274,13 +279,29 @@ Build せずに Unity Editor の Play モードで実験を行う場合、画面
 
 `EXP_InputHandler` の `runInBackground` を `true` に設定（デフォルトで `true`）にすることで、Unity の `Application.runInBackground = true;` が有効になり、別ウィンドウをクリックしても Play モードのフレーム更新やキー入力受付が停止しません。
 
-### 2. Editor 用外部コントロールパネル (`EXP_ExperimentControlWindow`)
+### 2. インフォームド・コンセント（同意）➔ 実験教示の 2 段階倫理手続き
+
+被験者実験の安全・倫理的手続きに準拠し、以下の 2 段階の確認ステップで進行します。
+
+1. **未開始パネル**: `☑ 実験手続きに同意し、開始する` ボタンを押して開始。
+2. **ステップ 1: 同意文章提示 (`Informed Consent`)**: 被験者画面に同意事項（目的・匿名化・任意参加）を提示 ➔ `☑ 同意して進む` ボタン（Space キー）を押す ➔ `ConsentGiven` イベントがログに刻印。
+3. **ステップ 2: 実験説明提示 (`Instruction`)**: 被験者画面に具体的なタスクと操作ガイドを提示 ➔ `👉 次へ進む` ボタンで練習試行 / 本試行へ。
+
+### 3. Editor 用外部コントロールパネル (`EXP_ExperimentControlWindow`)
 
 Unity Editor のメニュー **Tools → EXP → Experiment Control Panel** から開くことができます。
 
 - Play モード中に別ウィンドウ（独立パネル）としてドラッグしてデスクトップ上やサブモニターに配置可能。
-- 画面上で「第1刺激 (Z)」「第2刺激 (X)」「実験開始」「実験中断」のボタンをクリックできます。
-- 被験者が画面に触れず、実験者が手元でキー入力や別ウィンドウクリックをして操作したい場合に便利です。
+- 実験者が手元でキー入力や別ウィンドウクリックをして操作したい場合に便利です。
+
+### 3. 全 4 大パラダイムの入力＆ダイナミック UI 自動対応
+
+コントロールパネルおよび `EXP_InputHandler` は、実行中の試行パラメータからパラダイム種別を自動識別し、最適な選択・操作UIボタンを動的に表示します。
+
+- **2AFC パラダイム**: `【 1 】 第 1 刺激が重い (Z)` / `【 2 】 第 2 刺激が重い (X)`
+- **SingleStimulus (Yes/No) パラダイム**: `【 1 】 はい (感知あり) (Z)` / `【 2 】 いいえ (感知なし) (X)`
+- **ABX パラダイム**: `【 1 】 刺激 A と同じ (Z)` / `【 2 】 刺激 B と同じ (X)`
+- **Adjustment (調整法) パラダイム**: `【 ▲ 値を上げる (Up/W) 】` / `【 ▼ 値を下げる (Down/S) 】` / `【 🟢 調整値を確定する (Space/Enter) 】`
 
 ### 4. 本番ブラインドモードとデバッグ表示モード (`isDebugMode`)
 
