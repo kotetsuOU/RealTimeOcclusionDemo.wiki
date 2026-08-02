@@ -15,7 +15,7 @@
 
 * **自動コンテキスト識別（複数アタッチ対応）**: 同一スクリプトが複数 GameObject にアタッチされている場合（例: 複数台の RealSense カメラ）、`AppLogger.Log(this, ...)` 呼び出しによってログプレフィックスが **`[型名: GameObject名]`**（例: `[RsDevice: RealSense_Front]`）へ自動拡張され、出力元オブジェクトを即座に識別可能です。
 * **中央集中トグル管理**: モジュールカテゴリ（例: `HCD (Haptic Collision)`, `Experiment`, `PCV (PointCloudViewer)`, `PCD (Occlusion)`, `RealSense`）および個別サブトリガー（例: `[EXP_Manager]`, `[PCV_Controller]`, `[RsDevice] RealSense_Front`）単位でログ有効状態を切り替え可能です。
-* **ログ種別・重要度レベルによるフィルタリング**: グローバル最小ログレベル (`minLogLevel`) の指定、またはログ種別ごとの個別の有効/無効トグル (`enableInfoLogs`, `enableWarningLogs`, `enableErrorLogs`) により、「通常ログは非表示にし、警告 (`LogWarning`) とエラー (`LogError`) のみを表示する」といった高度なログ制御が可能です。
+* **モジュール・トリガー個別での 3 段階トグル制御**: 各コンポーネントおよびサブトリガーエントリーごとに、`Log` (通常情報Log)、`Warn` (警告Log)、`Err` (エラーLog) の 3 段階の有効/無効トグルを個別かつ直感的にコントロール可能です。
 * **Inspector の非汚染化**: 個別の `MonoBehaviour` に `public bool enableDebugLog` や `public bool EnableLog` などのトグル変数を定義せず、全制御を `AppLogManager` に統一します。
 * **自動スキャン・登録機能**: シーン内の `[AppLoggable]` 属性または `IAppLoggable` インターフェースを持つアクティブコンポーネントを全自動で検出・グループ化します。
 * **サブトリガーによる詳細分類**: `IAppLoggable` インターフェースを介して、単一コンポーネントから複数の機能別サブログトリガーを `AppLogManager` へ登録できます。
@@ -47,10 +47,13 @@ Assets/Core/Scripts/Logging/
     │   ├── RsDummyPointCloudRenderer.cs # [AppLoggable("DPC (Dummy Point Cloud)")] GPU Dirty描画レンダラー
     │   └── RsDummyProcessingPipe.cs     # [AppLoggable("DPC (Dummy Point Cloud)")] ダミーフレームパイプライン
     └── (PCD / 3DDisplay モジュール)
-        ├── PCDOcclusionPipelineController.cs # [AppLoggable("PCD (Occlusion)")] 属性を持つオクルージョン統括
-        ├── PCDMeshRegistrarController.cs     # [AppLoggable("PCD (Occlusion)")] 属性を持つメッシュ登録統括
-        ├── PCDPointBufferManager.cs          # AppLogger.Log 経由でログ出力するバッファマネージャー
-        └── PCDDebugReadbackManager.cs        # AppLogger 経由でログ出力する AsyncReadback マネージャー
+        ├── PCD_LogTriggers.cs                 # PCD モジュール用 AppLogManager 連動トリガー (通常ログ/Recordログ分離)
+        ├── PCDOcclusionPipelineController.cs # [AppLoggable / IAppLoggable] オクルージョン統括コントローラー
+        ├── PCDMeshRegistrarController.cs     # メッシュ一括登録・同期コントローラー
+        ├── PCDPointBufferManager.cs          # 点群・メッシュバッファ管理クラス (PCD_BufferManager)
+        ├── PCDDebugReadbackManager.cs        # AsyncReadback キャプチャマネージャー (PCD_RecordDebug)
+        ├── PCDOcclusionDebugExporter.cs      # オクルージョンマップ保存クラス (PCD_Exporter)
+        └── PCDIntegratedDepthMapExporter.cs  # 統合Depthマップ保存クラス (PCD_Exporter)
 ```
 
 ### 2.2 クラス相関図
@@ -63,13 +66,13 @@ graph TD
     LogTriggersEXP["EXP_LogTriggers<br/>[AppLoggable / IAppLoggable]"] --> |RegisterLogTriggers| AppLogManager
     LogTriggersHAP["HAP_LogTriggers<br/>[AppLoggable / IAppLoggable]"] --> |RegisterLogTriggers| AppLogManager
     LogTriggersPCV["PCV_LogTriggers<br/>[AppLoggable / IAppLoggable]"] --> |RegisterLogTriggers| AppLogManager
-    PCDControllers["PCD Controllers<br/>[AppLoggable]"] --> |ScanSceneComponents| AppLogManager
+    LogTriggersPCD["PCD_LogTriggers<br/>[AppLoggable / IAppLoggable]"] --> |RegisterLogTriggers| AppLogManager
 
     Processors["HCD Processors / Core"] --> |AppLogger.Log| AppLogger
     EXPModules["Experiment Modules / Core"] --> |AppLogger.Log| AppLogger
     HAPModules["Haptics Modules / Core"] --> |AppLogger.Log| AppLogger
     PCVModules["PCV Modules / Core"] --> |AppLogger.Log| AppLogger
-    PCDModules["PCD Modules / Core / Passes"] --> |AppLogger.Log| AppLogger
+    PCDModules["PCD Modules / Core / Passes / Debug"] --> |AppLogger.Log| AppLogger
 
     style AppLogManager fill:#4a90d9,color:#fff
     style AppLogger fill:#f5a623,color:#fff
@@ -190,11 +193,22 @@ void Awake()
 | パラメータ名 | 型 | 既定値 | 説明 |
 |---|---|---|---|
 | `globalEnableLogging` | `bool` | `true` | アプリケーション全体のログ出力を統括するマスター切替トグル |
-| `minLogLevel` | `AppLogLevel` | `Info` | 表示する最小ログレベル (`Info`: 全表示, `Warning`: Warning以上, `Error`: Errorのみ) |
-| `enableInfoLogs` | `bool` | `true` | 通常情報ログ (`AppLogger.Log`) の表示有効/無効トグル |
-| `enableWarningLogs` | `bool` | `true` | 警告ログ (`AppLogger.LogWarning`) の表示有効/無効トグル |
-| `enableErrorLogs` | `bool` | `true` | エラーログ (`AppLogger.LogError`) の表示有効/無効トグル |
 | `categoryGroups` | `List<LogCategoryGroup>` | `-` | モジュールカテゴリー別にグループ化された各ログエントリーのリスト |
+
+#### 4.2.1 `LogInstanceEntry` (個別ログエントリー仕様)
+
+モジュールカテゴリ内の個別のコンポーネント/サブトリガーエントリーごとに、3段階のログレベル制御トグルを保有します。
+
+| パラメータ名 | UIヘッダー表記 | 型 | 既定値 | 説明 |
+|---|---|---|---|---|
+| `enableInfo` | **Log** | `bool` | `true` | 当該エントリーの通常ログ (`AppLogger.Log`) の個別有効/無効 |
+| `enableWarning` | **Warn** | `bool` | `true` | 当該エントリーの警告ログ (`AppLogger.LogWarning`) の個別有効/無効 |
+| `enableError` | **Err** | `bool` | `true` | 当該エントリーのエラーログ (`AppLogger.LogError`) の個別有効/無効 |
+
+#### 4.2.2 ログレベル別一括操作機能 (Global & Category Level)
+
+* **アプリ全体の一括制御**: Inspector 上部のボタン (`Log ON/OFF`, `Warn ON/OFF`, `Err ON/OFF`) で、全モジュールの特定ログレベルのみをワンクリックで一括 ON / 全OFF 切り替え可能です（例: `Log OFF` で通常のデバッグログを一括非表示にし、`Warn` と `Err` を保持）。
+* **カテゴリ単位の一括制御**: 各カテゴリグループ内の列見出しボタン (`Log`, `Warn`, `Err`) をクリックすることで、そのカテゴリ内の特定ログレベルのみを一括 ON / 全OFF トグル切り替え可能です。
 
 ---
 
@@ -215,5 +229,12 @@ if (AppLogger.IsEnabled(this, HCD_Pipeline.TagDistanceProcessor) && Time.frameCo
 
 * **Inspector トグル変数の個別追加禁止**: 個別の `MonoBehaviour` や C# クラスに `public bool enableDebugLog` や `public bool EnableLog` などを定義することは禁止されています。必ず `AppLogManager` および `AppLogger` を経由してください（PCD モジュールもこれに従い、`PCDPointBufferManager` の `EnableLog` 変数は廃止・一元管理化されました）。
 * **直接 `Debug.Log` の使用禁止**: 各 Feature 内のプロダクションコードで直接 `Debug.Log` を呼び出すことは避け、必ず `AppLogger` を使用してください。
-* **`IAppLoggable` インターフェース実装の徹底**: `[AppLoggable]` 属性を持つコンポーネントは必ず `IAppLoggable` インターフェースを実装し、各種トリガー定義クラス（例: `DPC_LogTriggers`）へ委譲・登録を行ってください。未実装の場合、`AppLogManager` のコンポーネント自動スキャン時に `[型名] GameObject名` 形式の不揃いなデフォルトエントリーが生成され、重複表示の原因となります。
-* **統一ログプレフィックスの指定**: コンソールログ出力時にクラス名がプレフィックスとして冗長表示されるのを防ぐため、サブトリガーを持つコンポーネントでは `AppLogger.Log(DPC_LogTriggers.TagPipe, message, this)` のように識別タグ（`nameTag`）を第1引数に指定する形式を標準として使用してください。
+* **`IAppLoggable` インターフェース実装の徹底**: `[AppLoggable]` 属性を持つコンポーネントは必ず `IAppLoggable` インターフェースを実装し、各種トリガー定義クラス（例: `PCD_LogTriggers`, `DPC_LogTriggers`）へ委譲・登録を行ってください。未実装の場合、`AppLogManager` のコンポーネント自動スキャン時に `[型名] GameObject名` 形式の不揃いなデフォルトエントリーが生成され、重複表示やサブトリガー不完全認識の原因となります。
+* **統一ログプレフィックスの指定**: コンソールログ出力時にクラス名がプレフィックスとして冗長表示されるのを防ぐため、サブトリガーを持つコンポーネントでは `AppLogger.Log(PCD_LogTriggers.TagPipeline, message)` や `AppLogger.Log(DPC_LogTriggers.TagPipe, message, this)` のように識別タグ（`nameTag`）を第1引数に指定する形式を標準として使用してください。
+* **PCD モジュールにおける通常ログと Record ログの個別分離**:
+  `PCD_LogTriggers` により、以下の 4 つのサブトリガーが `AppLogManager` の `PCD (Occlusion)` カテゴリ下に自動配置され、通常パイプラインログとデータ記録（Record / Readback）ログを個別にトグル切替可能です：
+  - `[PCD_Pipeline]`: パイプライン制御、`PCDRenderPass`, `PCDKernelRegistry`
+  - `[PCD_BufferManager]`: 点群バッファ更新 (`PCDPointBufferManager`), メッシュ一括同期 (`PCDMeshRegistrarController`)
+  - `[PCD_RecordDebug]`: GPU テクスチャデータの AsyncReadback・キャプチャ完了通知 (`PCDDebugReadbackManager`)
+  - `[PCD_Exporter]`: PNG 画像 / CSV データファイル書き出し通知 (`PCDOcclusionDebugExporter`, `PCDIntegratedDepthMapExporter`)
+
