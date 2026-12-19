@@ -89,7 +89,7 @@ graph TD
 | | 🏗️ | [DebugPCV.md](DebugPCV) | 点群データのリアルタイムプレビュー・デバッグビューア |
 | | 🏗️ | [Logging.md](Logging) | 統制ログ管理システム (`AppLogManager` & `AppLogger`) |
 | | 🏗️ | [Keyboard.md](Keyboard) | 統制キーボード管理システム (`AppKeyboardManager` & `AppKeyboard`) |
-| | 🏗️ | [ProfilingAndPerformance.md](ProfilingAndPerformance) | Spec 計測モード・RenderDoc 撮影・CPU/GPU/Editor 最適化仕様 |
+| | 🏗️ | [ProfilingAndPerformance.md](ProfilingAndPerformance) | Spec 計測モード・RenderDoc / Nsight Systems 計測・CPU/GPU/Editor 最適化仕様 |
 | **1** | 🏗️ | [PointCloudPipeline.md](PointCloudPipeline) | RealSense 点群取得 → GPU 非同期マージ |
 | | 🏗️ | └── [DummyPointCloud.md](DummyPointCloud) | Unity 3Dモデルからのダミー点群生成・法線ノイズ・外れ値付与 |
 | **2** | 🏗️ | [OcclusionRendering.md](OcclusionRendering) | URP RenderGraph 上の点群オクルージョン処理 (Mode 8/20/36/256, 密度適応型LUT, 神クラス解消済み) |
